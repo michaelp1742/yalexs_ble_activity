@@ -17,13 +17,12 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
-from yalexs_ble import (
+from yalexs_ble import LockStatus
+from yalexs_ble_activity_log import (
     Brand,
     CodeAdded,
     CredentialAdded,
     KeypadInfo,
-    LockCred,
-    LockStatus,
     LogRecord,
     OpCode,
     parse_log_event_packet,
@@ -240,11 +239,6 @@ def _activities(replies: list[bytes]) -> list[Activity]:
     ]
 
 
-def _asks(namer: Mock) -> list[tuple[Any, ...]]:
-    """Return the arguments after hass of each call of namer."""
-    return [called.args[1:] for called in namer.call_args_list]
-
-
 async def test_a_code_record_fires_its_lock_state_from_source_pin_with_its_decoded_fields(
     hass: HomeAssistant,
     owner_entry: MockConfigEntry,
@@ -315,14 +309,16 @@ async def test_a_platform_loaded_before_setup_names_the_slot(
 ) -> None:
     """A platform of an integration loaded before setup names the slot it is asked for."""
     namer = Mock(return_value="Michael")
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)
 
     assert last_data(log_records)["name"] == "Michael"
-    namer.assert_called_once_with(hass, ADDRESS, LockCred.PIN, 1)
+    namer.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(CODE_OPERATION_SLOT_1, Brand.YALE)
+    )
 
 
 @pytest.mark.usefixtures("loaded_entry")
@@ -331,23 +327,25 @@ async def test_a_platform_loaded_after_setup_names_the_slot(
 ) -> None:
     """A platform of an integration loaded after setup is collected and names the slot."""
     namer = Mock(return_value="Michael")
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)
 
     assert last_data(log_records)["name"] == "Michael"
-    namer.assert_called_once_with(hass, ADDRESS, LockCred.PIN, 1)
+    namer.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(CODE_OPERATION_SLOT_1, Brand.YALE)
+    )
 
 
 @pytest.mark.usefixtures("loaded_entry")
-async def test_the_first_platform_with_a_name_names_the_slot(
+async def test_every_platform_is_asked_in_order_and_the_first_name_not_none_is_the_name(
     hass: HomeAssistant, owner_entry: MockConfigEntry, log_records: list[Event]
 ) -> None:
-    """The platforms are asked in the order collected, and the first name wins."""
+    """Every platform is asked in the order collected, and the first name that is not None is the event's name."""
     first = Mock(return_value=None)
     second = Mock(return_value="Guest")
-    await async_setup_platform(hass, "first", async_credential_name=first)
-    await async_setup_platform(hass, "second", async_credential_name=second)
+    await async_setup_platform(hass, "first", async_record_name=first)
+    await async_setup_platform(hass, "second", async_record_name=second)
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)
 
@@ -358,7 +356,9 @@ async def test_the_first_platform_with_a_name_names_the_slot(
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)
 
     assert last_data(log_records)["name"] == "Michael"
-    second.assert_not_called()
+    second.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(CODE_OPERATION_SLOT_1, Brand.YALE)
+    )
 
 
 @pytest.mark.usefixtures("loaded_entry")
@@ -370,10 +370,9 @@ async def test_a_platform_that_raises_is_logged_and_passed_over(
 ) -> None:
     """A platform that raises is logged with its module, and the next platform names the slot."""
     raising = Mock(side_effect=RuntimeError("broken"))
-    await async_setup_platform(hass, "raising", async_credential_name=raising)
-    await async_setup_platform(
-        hass, "second", async_credential_name=Mock(return_value="Guest")
-    )
+    second = Mock(return_value="Guest")
+    await async_setup_platform(hass, "raising", async_record_name=raising)
+    await async_setup_platform(hass, "second", async_record_name=second)
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)
 
@@ -384,8 +383,12 @@ async def test_a_platform_that_raises_is_logged_and_passed_over(
         if record.name.startswith(f"custom_components.{DOMAIN}")
     ]
     assert record.levelno == logging.ERROR
+    assert "async_record_name" in record.getMessage()
     assert f"custom_components.raising.{DOMAIN}" in record.getMessage()
     assert record.exc_info[0] is RuntimeError
+    second.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(CODE_OPERATION_SLOT_1, Brand.YALE)
+    )
 
 
 async def test_a_platform_without_the_function_warns_and_is_not_collected(
@@ -395,7 +398,7 @@ async def test_a_platform_without_the_function_warns_and_is_not_collected(
     loaded_entry: MockConfigEntry,
     log_records: list[Event],
 ) -> None:
-    """A platform module without async_credential_name is logged at warning, and the event fires with name None."""
+    """A platform module without async_record_name is logged at warning, and the event fires with name None."""
     await async_setup_platform(hass, "broken")
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)
@@ -407,6 +410,7 @@ async def test_a_platform_without_the_function_warns_and_is_not_collected(
     ]
     assert record.levelno == logging.WARNING
     assert "broken" in record.getMessage()
+    assert "async_record_name" in record.getMessage()
     assert last_data(log_records) == {
         ATTR_EVENT_TYPE: "unlocked",
         "source": "pin",
@@ -418,7 +422,7 @@ async def test_a_platform_without_the_function_warns_and_is_not_collected(
 
 
 @pytest.mark.parametrize(
-    ("lock_model", "expected", "asks"),
+    ("lock_model", "expected"),
     [
         pytest.param(
             "unity",
@@ -426,8 +430,8 @@ async def test_a_platform_without_the_function_warns_and_is_not_collected(
                 ATTR_EVENT_TYPE: "unlocked",
                 "source": "master_code",
                 **CODE_OPERATION_SLOT_FFEE_ATTRIBUTES,
+                "name": None,
             },
-            [],
             id="unity_master_code",
         ),
         pytest.param(
@@ -438,7 +442,6 @@ async def test_a_platform_without_the_function_warns_and_is_not_collected(
                 **CODE_OPERATION_SLOT_FFEE_ATTRIBUTES,
                 "name": None,
             },
-            [(ADDRESS, LockCred.PIN, 0xFFEE)],
             id="doorman_classic_no_master_code_slot",
         ),
         pytest.param(
@@ -449,7 +452,6 @@ async def test_a_platform_without_the_function_warns_and_is_not_collected(
                 **CODE_OPERATION_SLOT_FFEE_ATTRIBUTES,
                 "name": None,
             },
-            [(ADDRESS, LockCred.PIN, 0xFFEE)],
             id="unknown_key_takes_the_other_row",
         ),
     ],
@@ -461,12 +463,11 @@ async def test_the_master_code_slot_comes_from_the_model_row(
     loaded_entry: MockConfigEntry,
     log_records: list[Event],
     expected: dict[str, Any],
-    asks: list[tuple[Any, ...]],
 ) -> None:
-    """The model row's master code slot gives the source master_code with no platform asked; a row without one gives pin."""
+    """The model row's master code slot gives the source master_code; a row without one gives pin."""
     freezer.move_to(AFTER_SLOT_FFEE)
     namer = Mock(return_value=None)
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_FFEE)
 
@@ -475,11 +476,13 @@ async def test_the_master_code_slot_comes_from_the_model_row(
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }
-    assert _asks(namer) == asks
+    namer.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(CODE_OPERATION_SLOT_FFEE, Brand.YALE)
+    )
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected", "asks"),
+    ("raw", "expected"),
     [
         pytest.param(
             RF_SLOT_7_UNLOCKED,
@@ -498,7 +501,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 "battery_level_percent": 66,
                 "name": None,
             },
-            [(ADDRESS, LockCred.RF, 7)],
             id="rf",
         ),
         pytest.param(
@@ -511,7 +513,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 "slot": 3,
                 "name": None,
             },
-            [(ADDRESS, LockCred.PIN, 3)],
             id="pin",
         ),
         pytest.param(
@@ -524,7 +525,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 "slot": 3,
                 "name": None,
             },
-            [(ADDRESS, LockCred.INSIDE_DOOR_PIN, 3)],
             id="inside_door_pin",
         ),
         pytest.param(
@@ -537,7 +537,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 "slot": 2,
                 "name": None,
             },
-            [(ADDRESS, LockCred.FINGER, 2)],
             id="finger",
         ),
         pytest.param(
@@ -550,7 +549,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 "slot": 2,
                 "name": None,
             },
-            [(ADDRESS, LockCred.FACE, 2)],
             id="face",
         ),
         pytest.param(
@@ -563,7 +561,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 "slot": 2,
                 "name": None,
             },
-            [(ADDRESS, LockCred.PALM, 2)],
             id="palm",
         ),
         pytest.param(
@@ -576,7 +573,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 "slot": 2,
                 "name": None,
             },
-            [(ADDRESS, LockCred.ALIRO, 2)],
             id="aliro",
         ),
         pytest.param(
@@ -587,8 +583,8 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 **CREDENTIAL_OPERATION_ATTRIBUTES,
                 "credential_type": 3,
                 "slot": 2,
+                "name": None,
             },
-            [],
             id="type_outside_lockcred",
         ),
         pytest.param(
@@ -601,8 +597,8 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 "credential_error": 0xF3,
                 "current_lock_state": None,
                 "current_door_state": None,
+                "name": None,
             },
-            [],
             id="credential_error",
         ),
     ],
@@ -614,11 +610,10 @@ async def test_a_credential_operation_fires_its_lock_state_with_the_source_of_it
     log_records: list[Event],
     raw: bytes,
     expected: dict[str, Any],
-    asks: list[tuple[Any, ...]],
 ) -> None:
-    """A CredentialOperation fires its lock state with its credential's source, a refused one fires credential_error with no source, and a name is asked for the record's LockCred."""
+    """A CredentialOperation fires its lock state with its credential's source, a refused one fires credential_error with no source, and the namer is asked about the record."""
     namer = Mock(return_value=None)
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, raw)
 
@@ -627,7 +622,9 @@ async def test_a_credential_operation_fires_its_lock_state_with_the_source_of_it
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }
-    assert _asks(namer) == asks
+    namer.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(raw, Brand.YALE)
+    )
 
 
 @pytest.mark.parametrize(
@@ -756,7 +753,7 @@ async def test_an_operation_fires_its_lock_state_with_its_source_and_a_door_reco
     raw: bytes,
     expected: dict[str, Any],
 ) -> None:
-    """A LockOperation fires its lock state with its source, and a DoorStateChanged the door's new state with no source, each with no name."""
+    """A LockOperation fires its lock state with its source, and a DoorStateChanged the door's new state with no source, each with name None."""
     # The own time of ONE_TOUCH_LOCKED is in 2056.
     freezer.move_to(AFTER_SLOT_FFEE)
 
@@ -765,11 +762,11 @@ async def test_an_operation_fires_its_lock_state_with_its_source_and_a_door_reco
     data = last_data(log_records)
     assert data.items() >= expected.items()
     assert ("source" in data) == ("source" in expected)
-    assert "name" not in data
+    assert data["name"] is None
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected", "asks"),
+    ("raw", "expected"),
     [
         *(
             pytest.param(
@@ -778,8 +775,8 @@ async def test_an_operation_fires_its_lock_state_with_its_source_and_a_door_reco
                     ATTR_EVENT_TYPE: event_type,
                     "source": "remote",
                     "current_lock_state": lock_state.name.lower(),
+                    "name": None,
                 },
-                [],
                 id=event_type,
             )
             for lock_state, event_type in (
@@ -793,24 +790,27 @@ async def test_an_operation_fires_its_lock_state_with_its_source_and_a_door_reco
         ),
         pytest.param(
             RF_SLOT_1_SECUREMODE,
-            {ATTR_EVENT_TYPE: "secured", "source": "rf", "slot": 1},
-            [(ADDRESS, LockCred.RF, 1)],
+            {ATTR_EVENT_TYPE: "secured", "source": "rf", "slot": 1, "name": None},
             id="credential_use",
         ),
         pytest.param(
             HOMEKEY_OPERATION_LOCKED,
-            {ATTR_EVENT_TYPE: "locked", "source": "homekey_operation"},
-            [],
+            {ATTR_EVENT_TYPE: "locked", "source": "homekey_operation", "name": None},
             id="homekey_operation",
         ),
         pytest.param(
             CREDENTIAL_ADDED_RF_SLOT_7_LOCKED,
-            {ATTR_EVENT_TYPE: "credential_added", "current_lock_state": "locked"},
-            [(ADDRESS, LockCred.RF, 7)],
+            {
+                ATTR_EVENT_TYPE: "credential_added",
+                "current_lock_state": "locked",
+                "name": None,
+            },
             id="credential_added",
         ),
         pytest.param(
-            DOOR_OPENED, {ATTR_EVENT_TYPE: "door_opened"}, [], id="door_opened"
+            DOOR_OPENED,
+            {ATTR_EVENT_TYPE: "door_opened", "name": None},
+            id="door_opened",
         ),
     ],
 )
@@ -821,18 +821,19 @@ async def test_a_record_of_an_operation_or_a_use_fires_its_lock_state_with_its_s
     log_records: list[Event],
     raw: bytes,
     expected: dict[str, Any],
-    asks: list[tuple[Any, ...]],
 ) -> None:
     """A record of an operation or a credential's use fires its lock state's type with its source, and a credential added or a door record its kind with no source."""
     namer = Mock(return_value=None)
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, raw)
 
     data = last_data(log_records)
     assert data.items() >= expected.items()
     assert ("source" in data) == ("source" in expected)
-    assert _asks(namer) == asks
+    namer.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(raw, Brand.YALE)
+    )
 
 
 @pytest.mark.parametrize("raw", [END_OF_LOG, END_OF_LOG_DIRTY])
@@ -942,7 +943,7 @@ async def test_an_enabled_entity_fires_each_record_under_its_log_record_event(
     await hass.async_block_till_done()
     changes = async_capture_events(hass, EVENT_STATE_CHANGED)
     namer = Mock(return_value="Guest")
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)
 
@@ -980,7 +981,7 @@ async def test_code_records_hold_their_codes_and_are_named(
     """A CodeAddedv2 holds its code and is named by its PIN slot, and a KeypadWrongCode holds its keycode."""
     device_id = activity_device(hass, loaded_entry).id
     namer = Mock(return_value="Guest")
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, CODE_ADDED_V2_SLOT_4)
 
@@ -995,7 +996,9 @@ async def test_code_records_hold_their_codes_and_are_named(
         "serial": 1,
         "device_id": device_id,
     }
-    namer.assert_called_once_with(hass, ADDRESS, LockCred.PIN, 4)
+    namer.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(CODE_ADDED_V2_SLOT_4, Brand.YALE)
+    )
 
     await async_deliver(owner_entry, KEYPAD_WRONG_CODE)
 
@@ -1005,10 +1008,14 @@ async def test_code_records_hold_their_codes_and_are_named(
         "timestamp": TIME,
         "log_type": 0x02,
         "keycode": "123456FFFFFFFFFF",
+        "name": "Guest",
         "serial": 2,
         "device_id": device_id,
     }
-    namer.assert_called_once()
+    assert namer.call_count == 2
+    namer.assert_called_with(
+        hass, ADDRESS, parse_log_event_packet(KEYPAD_WRONG_CODE, Brand.YALE)
+    )
 
 
 async def test_a_lock_operation_holds_byte_15_as_battery_level_percent_alone(
@@ -1032,9 +1039,47 @@ async def test_a_lock_operation_holds_byte_15_as_battery_level_percent_alone(
         "battery_level": 5920,
         "temperature": 25,
         "battery_level_percent": 0x3F,
+        "name": None,
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }
+
+
+BATTERY_INFO_DATA: dict[str, Any] = {
+    ATTR_EVENT_TYPE: "battery_info",
+    "timestamp": TIME,
+    "log_type": 0x15,
+    "battery_level_millivolt": 5880,
+    "temperature": -5,
+    "state_of_charge": 90,
+    "state_of_health": 100,
+    "battery_index": 1,
+    "error": 0,
+    "name": None,
+}
+LOCAL_EVENT_NOTIFICATION_DATA: dict[str, Any] = {
+    ATTR_EVENT_TYPE: "local_event_notification",
+    "timestamp": TIME,
+    "log_type": 0x16,
+    "notification": 7,
+    "name": None,
+}
+PRODUCT_MESSAGE_DATA: dict[str, Any] = {
+    ATTR_EVENT_TYPE: "product_message",
+    "timestamp": TIME,
+    "log_type": 0x17,
+    "msg_type": 0x1234,
+    "data": [1, 2, 3, 4, 5],
+    "name": None,
+}
+MATTER_MESSAGE_DATA: dict[str, Any] = {
+    ATTR_EVENT_TYPE: "matter_message",
+    "timestamp": TIME,
+    "log_type": 0x18,
+    "msg_type": 0x1234,
+    "data": [1, 2, 3, 4, 5],
+    "name": None,
+}
 
 
 def _code_added_v2_slot_4(code: str) -> dict[str, Any]:
@@ -1063,8 +1108,8 @@ def _code_added_v2_slot_4(code: str) -> dict[str, Any]:
             pytest.param(
                 runtime_data,
                 CODE_ADDED_V2_SLOT_4,
-                _code_added_v2_slot_4("000000000001E240(123456)"),
-                id=f"{case}_code_in_both_forms",
+                _code_added_v2_slot_4("000000000001E240"),
+                id=f"{case}_code_in_hex",
             )
             for case, runtime_data in (
                 ("brand_none", {"brand": None}),
@@ -1075,23 +1120,18 @@ def _code_added_v2_slot_4(code: str) -> dict[str, Any]:
             pytest.param(
                 runtime_data,
                 raw,
-                {
-                    ATTR_EVENT_TYPE: "unknown_record",
-                    "backlog": False,
-                    "log_type": raw[4],
-                    "raw": raw.hex(),
-                },
-                id=f"{case}_{raw[4]:02x}_unknown_record",
+                {"backlog": False, **data},
+                id=f"{case}_{raw[4]:02x}_as_yale",
             )
             for case, runtime_data in (
                 ("brand_none", {"brand": None}),
                 ("no_brand", {}),
             )
-            for raw in (
-                BATTERY_INFO,
-                LOCAL_EVENT_NOTIFICATION,
-                PRODUCT_MESSAGE,
-                MATTER_MESSAGE,
+            for raw, data in (
+                (BATTERY_INFO, BATTERY_INFO_DATA),
+                (LOCAL_EVENT_NOTIFICATION, LOCAL_EVENT_NOTIFICATION_DATA),
+                (PRODUCT_MESSAGE, PRODUCT_MESSAGE_DATA),
+                (MATTER_MESSAGE, MATTER_MESSAGE_DATA),
             )
         ),
     ],
@@ -1105,7 +1145,7 @@ async def test_the_brand_of_cores_entry_decides_how_a_record_decodes(
     raw: bytes,
     expected: dict[str, Any],
 ) -> None:
-    """The brand august gives a CodeAddedv2 code in decimal; no brand gives it in both forms and the records 0x15 to 0x18 as unknown_record with their bytes."""
+    """The brand august gives a CodeAddedv2 code in decimal; no brand, None or missing, decodes as Yale, the code in hex and 0x15 to 0x18 as Yale's types."""
     owner_entry.runtime_data = SimpleNamespace(
         lock=owner_entry.runtime_data.lock, **runtime_data
     )
@@ -1156,6 +1196,7 @@ async def test_a_lock_deadbolt_jam_with_the_brand_august_fires_unknown_record_wi
         "battery_level": 6000,
         "jam_state": "occurs_during_unlocking",
         "raw": AUGUST_DEADBOLT_JAM.hex(),
+        "name": None,
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }
@@ -1184,34 +1225,11 @@ async def test_a_matter_event_with_the_brand_august_fires_unknown_record_with_it
         "fabric_vendor_id": 0xFFF1,
         "registration_status": None,
         "raw": AUGUST_MATTER_EVENT.hex(),
+        "name": None,
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }
     assert matter.time_fired.isoformat() == TIME
-
-
-async def test_a_lock_deadbolt_jam_with_no_brand_fires_unknown_record_with_its_bytes_after_the_last_line(
-    hass: HomeAssistant,
-    owner_entry: MockConfigEntry,
-    loaded_entry: MockConfigEntry,
-    log_records: list[Event],
-) -> None:
-    """With no brand, a LockDeadboltJam fires unknown_record with its log type and its bytes, 1 ms after the lock's previous line."""
-    owner_entry.runtime_data = SimpleNamespace(lock=owner_entry.runtime_data.lock)
-
-    await async_deliver(owner_entry, DOOR_OPENED)
-    await async_deliver(owner_entry, AUGUST_DEADBOLT_JAM)
-
-    door, jam = log_records
-    assert dict(jam.data) == {
-        ATTR_EVENT_TYPE: "unknown_record",
-        "backlog": False,
-        "log_type": 0x16,
-        "raw": AUGUST_DEADBOLT_JAM.hex(),
-        "serial": 2,
-        "device_id": activity_device(hass, loaded_entry).id,
-    }
-    assert jam.time_fired_timestamp == door.time_fired_timestamp + 0.001
 
 
 @pytest.mark.parametrize("raw", ONE_REPLY_PER_TYPE)
@@ -1243,6 +1261,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 "timestamp": TIME,
                 "log_type": 0x01,
                 "keycode": "123456FFFFFFFFFF",
+                "name": None,
             },
             id="keypad_open",
         ),
@@ -1253,6 +1272,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 "timestamp": TIME,
                 "log_type": 0x08,
                 "keycode": "123456FFFFFFFFFF",
+                "name": None,
             },
             id="keypad_close",
         ),
@@ -1281,12 +1301,23 @@ async def test_every_event_holds_the_record_type_after_backlog(
         ),
         pytest.param(
             ALL_CODES_DELETED,
-            {ATTR_EVENT_TYPE: "all_codes_deleted", "timestamp": TIME, "log_type": 0x06},
+            {
+                ATTR_EVENT_TYPE: "all_codes_deleted",
+                "timestamp": TIME,
+                "log_type": 0x06,
+                "name": None,
+            },
             id="all_codes_deleted",
         ),
         pytest.param(
             FACTORY_RESET,
-            {ATTR_EVENT_TYPE: "factory_reset", "timestamp": TIME, "log_type": 0x09},
+            {
+                ATTR_EVENT_TYPE: "factory_reset",
+                "timestamp": TIME,
+                "log_type": 0x09,
+                "reset_source": 0,
+                "name": None,
+            },
             id="factory_reset",
         ),
         pytest.param(
@@ -1348,6 +1379,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                     "current_door_state": "closed",
                     "battery_level": 5919,
                     "battery_level_percent": 66,
+                    "name": None,
                 },
                 id=f"{event_type}_type_outside_lockcred",
             )
@@ -1363,6 +1395,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 "timestamp": TIME,
                 "log_type": 0x0F,
                 "tamper_type": "door_forced_open",
+                "name": None,
             },
             id="tamper",
         ),
@@ -1373,6 +1406,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 "timestamp": TIME,
                 "log_type": 0x0F,
                 "tamper_type": 0x0701,
+                "name": None,
             },
             id="tamper_type_outside_tampertype",
         ),
@@ -1385,6 +1419,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 "error": 1,
                 "seconds": 60,
                 "adv_counter": 10000,
+                "name": None,
             },
             id="bcm_test",
         ),
@@ -1399,6 +1434,8 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 "battery_level_decivolt": 58,
                 "key_id": 0xDEADBEEF,
                 "error": 0,
+                "door_lock_state_high_nibble": 0,
+                "name": None,
             },
             id="homekey_operation",
         ),
@@ -1409,54 +1446,28 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 "timestamp": TIME,
                 "log_type": 0x13,
                 "battery_level_percent": 80,
+                "name": None,
             },
             id="dps_info",
         ),
         pytest.param(
             BATTERY_INFO,
-            {
-                ATTR_EVENT_TYPE: "battery_info",
-                "timestamp": TIME,
-                "log_type": 0x15,
-                "battery_level_millivolt": 5880,
-                "temperature": -5,
-                "state_of_charge": 90,
-                "state_of_health": 100,
-                "battery_index": 1,
-                "error": 0,
-            },
+            BATTERY_INFO_DATA,
             id="battery_info",
         ),
         pytest.param(
             LOCAL_EVENT_NOTIFICATION,
-            {
-                ATTR_EVENT_TYPE: "local_event_notification",
-                "timestamp": TIME,
-                "log_type": 0x16,
-                "notification": 7,
-            },
+            LOCAL_EVENT_NOTIFICATION_DATA,
             id="local_event_notification",
         ),
         pytest.param(
             PRODUCT_MESSAGE,
-            {
-                ATTR_EVENT_TYPE: "product_message",
-                "timestamp": TIME,
-                "log_type": 0x17,
-                "msg_type": 0x1234,
-                "data": [1, 2, 3, 4, 5],
-            },
+            PRODUCT_MESSAGE_DATA,
             id="product_message",
         ),
         pytest.param(
             MATTER_MESSAGE,
-            {
-                ATTR_EVENT_TYPE: "matter_message",
-                "timestamp": TIME,
-                "log_type": 0x18,
-                "msg_type": 0x1234,
-                "data": [1, 2, 3, 4, 5],
-            },
+            MATTER_MESSAGE_DATA,
             id="matter_message",
         ),
         pytest.param(
@@ -1471,6 +1482,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 "reboot_reason": 3,
                 "task_id": 7,
                 "pc": 0x12345678,
+                "name": None,
             },
             id="dialog_reboot",
         ),
@@ -1478,8 +1490,9 @@ async def test_every_event_holds_the_record_type_after_backlog(
             NO_DECODER,
             {
                 ATTR_EVENT_TYPE: "unknown_record",
-                "log_type": 0x11,
+                "log_type": 0x1A,
                 "raw": NO_DECODER.hex(),
+                "name": None,
             },
             id="unknown_record",
         ),
@@ -1575,9 +1588,10 @@ async def test_a_record_class_with_no_type_fires_unknown_record_with_its_bytes(
     assert last_data(log_records) == {
         ATTR_EVENT_TYPE: "unknown_record",
         "backlog": False,
-        "log_type": 0x11,
+        "log_type": 0x1A,
         "value": 0x78,
         "raw": NO_DECODER.hex(),
+        "name": None,
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }

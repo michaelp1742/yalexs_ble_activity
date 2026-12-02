@@ -197,7 +197,7 @@ async def test_the_logbook_describes_a_fired_log_record_event(
 ) -> None:
     """The log record event the reader fires for a named CodeOperation is described by its lock state, then its name and slot."""
     await async_setup_platform(
-        hass, "keypad", async_credential_name=Mock(return_value="Guest")
+        hass, "keypad", async_record_name=Mock(return_value="Guest")
     )
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)

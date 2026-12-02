@@ -136,8 +136,8 @@ LOCAL_EVENT_NOTIFICATION = with_checksum("bb2d00001678563412070000000000000200")
 PRODUCT_MESSAGE = with_checksum("bb2d00001778563412341201020304050200")
 MATTER_MESSAGE = with_checksum("bb2d00001878563412341201020304050200")
 DIALOG_REBOOT = with_checksum("bb2d00004078563412152307785634120200")
-# A log_type, 0x11, that Yale's numbering does not decode.
-NO_DECODER = with_checksum("bb2d00001178563412010203040506070200")
+# A log type no brand decodes, 0x1A.
+NO_DECODER = with_checksum("bb2d00001a78563412010203040506070200")
 # A LockDeadboltJam, log_type 0x16 in August's numbering, with the battery level
 # 6000 at bytes 9 and 10 and the jam state 1 at byte 11.
 AUGUST_DEADBOLT_JAM = with_checksum("bb2d00001678563412701701000000000200")

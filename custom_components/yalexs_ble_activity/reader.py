@@ -5,7 +5,13 @@ import logging
 import time
 from typing import TYPE_CHECKING, TypedDict
 
-from yalexs_ble import Brand, GetLogError, LogRead, LogRecord, parse_log_event_packet
+from yalexs_ble import LogRead
+from yalexs_ble_activity_log import (
+    Brand,
+    GetLogError,
+    LogRecord,
+    parse_log_event_packet,
+)
 
 from homeassistant.components.event import ATTR_EVENT_TYPE
 from homeassistant.components.lock import DOMAIN as LOCK_DOMAIN
@@ -16,7 +22,7 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .activity import activity_for, attributes_for, credential_name
+from .activity import activity_for, attributes_for, record_name
 from .clock import LockClock
 from .const import (
     ATTR_NAME,
@@ -132,11 +138,11 @@ class LogReader:
         for record, backlog, read_time in held:
             self._async_fire(record, backlog, read_time)
 
-    def _brand(self) -> Brand | None:
-        """Return the brand that the runtime data of core's entry holds now, or None."""
-        # The runtime data of core's entry may have no brand attribute.
+    def _brand(self) -> Brand:
+        """Return the brand that the runtime data of core's entry holds now, else Brand.YALE."""
+        # The runtime data of core's entry may have no brand, and the records are then decoded in Yale's numbering.
         if (brand := getattr(self._owner.runtime_data, "brand", None)) is None:
-            return None
+            return Brand.YALE
         return Brand(brand)
 
     async def async_log_record(self, read: LogRead) -> None:
@@ -186,12 +192,7 @@ class LogReader:
             return
         activity = activity_for(record, self._model)
         data = attributes_for(record, backlog)
-        if activity.credential_type is not None:
-            if TYPE_CHECKING:
-                assert activity.slot is not None
-            data[ATTR_NAME] = credential_name(
-                self._hass, self._address, activity.credential_type, activity.slot
-            )
+        data[ATTR_NAME] = record_name(self._hass, self._address, record)
         if activity.event_type == EVENT_TYPE_UNKNOWN_RECORD:
             data[ATTR_RAW] = record.raw.hex()
         self._line["last_line_time"] = line_time

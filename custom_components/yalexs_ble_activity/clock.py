@@ -5,14 +5,8 @@ import logging
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from bleak.exc import BleakError
-from yalexs_ble import (
-    ExchangeTimes,
-    GetLogError,
-    PushLock,
-    StatusReply,
-    StatusType,
-    YaleXSBLEError,
-)
+from yalexs_ble import ExchangeTimes, PushLock, StatusReply, StatusType, YaleXSBLEError
+from yalexs_ble_activity_log import GetLogError
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later

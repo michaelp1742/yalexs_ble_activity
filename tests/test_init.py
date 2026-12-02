@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from yalexs_ble import LockCred
+from yalexs_ble_activity_log import Brand, parse_log_event_packet
 
 from custom_components.yalexs_ble_activity.const import (
     CONF_LOCK_MODEL,
@@ -131,13 +131,15 @@ async def test_two_entries_collect_the_platforms_once(
     await hass.async_block_till_done()
     assert front_entry.state is ConfigEntryState.LOADED
     namer = Mock(return_value="Michael")
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1)
 
     assert _collected_platforms(hass).count(DOMAIN) == 1
     assert last_data(log_records)["name"] == "Michael"
-    namer.assert_called_once_with(hass, ADDRESS, LockCred.PIN, 1)
+    namer.assert_called_once_with(
+        hass, ADDRESS, parse_log_event_packet(CODE_OPERATION_SLOT_1, Brand.YALE)
+    )
 
 
 async def test_option_on_waits_for_core_to_load_the_lock(

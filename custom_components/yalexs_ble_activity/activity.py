@@ -1,4 +1,4 @@
-"""The event type, the attributes, and the credential name of an activity log record."""
+"""The event type, the attributes, and the name of an activity log record."""
 
 from collections.abc import Callable
 from dataclasses import fields
@@ -7,7 +7,8 @@ import logging
 from types import ModuleType
 from typing import Any, NamedTuple
 
-from yalexs_ble import (
+from yalexs_ble import DoorStatus, LockStatus
+from yalexs_ble_activity_log import (
     AllCodesDeleted,
     BatteryInfo,
     BCMTest,
@@ -21,7 +22,6 @@ from yalexs_ble import (
     CredentialOperation,
     DialogReboot,
     DoorStateChanged,
-    DoorStatus,
     DPSInfo,
     FactoryReset,
     HomekeyOperation,
@@ -32,7 +32,6 @@ from yalexs_ble import (
     LocalEventNotification,
     LockCred,
     LockOperation,
-    LockStatus,
     LogRecord,
     MatterMessage,
     OpCode,
@@ -109,9 +108,9 @@ from .models import LockModel
 
 _LOGGER = logging.getLogger(__name__)
 
-type CredentialNamer = Callable[[HomeAssistant, str, LockCred, int], str | None]
+type RecordNamer = Callable[[HomeAssistant, str, LogRecord], str | None]
 
-DATA_NAMERS: HassKey[list[CredentialNamer]] = HassKey(f"{DOMAIN}_namers")
+DATA_NAMERS: HassKey[list[RecordNamer]] = HassKey(f"{DOMAIN}_namers")
 
 _LOCK_STATE_EVENT_TYPES = {
     LockStatus.LOCKED: EVENT_TYPE_LOCKED,
@@ -174,12 +173,10 @@ _EVENT_ATTRIBUTES = {
 
 
 class Activity(NamedTuple):
-    """The event type and source of a record, and the credential slot and type a name is asked for."""
+    """The event type and source of a record."""
 
     event_type: str
     source: str | None
-    slot: int | None
-    credential_type: LockCred | None
 
 
 def _named(value: Enum) -> bool:
@@ -208,38 +205,30 @@ def _operation_lock_state(record: LogRecord) -> LockStatus | None:
     return None
 
 
-def _code_source(
-    slot: int, credential_type: LockCred, model: LockModel
-) -> tuple[str, int | None, LockCred | None]:
-    """Return master_code at the model row's master code slot, else pin with slot and credential_type."""
+def _code_source(slot: int, model: LockModel) -> str:
+    """Return master_code at the model row's master code slot, else pin."""
     if slot == model.master_code_slot:
-        return SOURCE_MASTER_CODE, None, None
-    return SOURCE_PIN, slot, credential_type
+        return SOURCE_MASTER_CODE
+    return SOURCE_PIN
 
 
-def _source_or_kind(
-    record: LogRecord, model: LockModel
-) -> tuple[str, int | None, LockCred | None]:
-    """Return the source of a use or an operation, else the record's kind, with the slot and credential type to name."""
+def _source_or_kind(record: LogRecord, model: LockModel) -> str:
+    """Return the source of a use or an operation, else the record's kind."""
     match record:
         case CodeOperation(slot=slot):
-            return _code_source(slot, LockCred.PIN, model)
+            return _code_source(slot, model)
         case CredentialOperation(
             credential_type=LockCred() as credential_type,
             credential_error=None,
             slot=slot,
         ) if _named(credential_type):
             if credential_type in (LockCred.PIN, LockCred.INSIDE_DOOR_PIN):
-                return _code_source(slot, credential_type, model)
-            return (
-                _CREDENTIAL_SOURCES.get(credential_type, SOURCE_CREDENTIAL),
-                slot,
-                credential_type,
-            )
+                return _code_source(slot, model)
+            return _CREDENTIAL_SOURCES.get(credential_type, SOURCE_CREDENTIAL)
         case CredentialOperation(credential_error=None):
-            return SOURCE_CREDENTIAL, None, None
+            return SOURCE_CREDENTIAL
         case CredentialOperation():
-            return EVENT_TYPE_CREDENTIAL_ERROR, None, None
+            return EVENT_TYPE_CREDENTIAL_ERROR
         # In field captures a press of the keypad's Yale button was recorded as
         # DOOR_STATE_CHANGED with key_slot 0xFF, and a command over Bluetooth with
         # key_slot 0.
@@ -247,58 +236,37 @@ def _source_or_kind(
             LockOperation(op_code=OpCode.DOOR_STATE_CHANGED, key_slot=0xFF)
             | LockOperation(op_code=OpCode.ONE_TOUCH)
         ):
-            return SOURCE_KEYPAD_BUTTON, None, None
+            return SOURCE_KEYPAD_BUTTON
         case LockOperation(op_code=OpCode.DOOR_STATE_CHANGED):
-            return SOURCE_REMOTE, None, None
+            return SOURCE_REMOTE
         case LockOperation(
             op_code=OpCode.DOOR_MANUAL_STATE_CHANGE | OpCode.INSIDE_BUTTON
         ):
-            return SOURCE_MANUAL, None, None
+            return SOURCE_MANUAL
         case LockOperation(op_code=OpCode.AUTO_RELOCK):
-            return SOURCE_AUTO_LOCK, None, None
+            return SOURCE_AUTO_LOCK
         case LockOperation(op_code=OpCode.ALIRO):
             # The name of OpCode.ALIRO in lower case is SOURCE_ALIRO, the source of a
             # credential's use, so the operation has a source of its own.
-            return SOURCE_ALIRO_OPERATION, None, None
+            return SOURCE_ALIRO_OPERATION
         case LockOperation(op_code=OpCode() as op_code) if _named(op_code):
-            return op_code.name.lower(), None, None
+            return op_code.name.lower()
         case LockOperation():
-            return SOURCE_LOCK_OPERATION, None, None
+            return SOURCE_LOCK_OPERATION
         case HomekeyOperation():
-            return SOURCE_HOMEKEY_OPERATION, None, None
+            return SOURCE_HOMEKEY_OPERATION
         case DoorStateChanged(current_door_state=door_state):
-            return (
-                _DOOR_EVENT_TYPES.get(door_state, EVENT_TYPE_DOOR_STATE_CHANGED),
-                None,
-                None,
-            )
-        case (
-            CodeAdded(slot=slot)
-            | CodeDeleted(slot=slot)
-            | CodeAddedv2(slot=slot)
-            | CodeDeletedv2(slot=slot)
-        ):
-            return _kind_event_type(record), slot, LockCred.PIN
-        case (
-            CredentialAdded(credential_type=LockCred() as credential_type, slot=slot)
-            | CredentialDeleted(
-                credential_type=LockCred() as credential_type, slot=slot
-            )
-        ) if _named(credential_type):
-            return _kind_event_type(record), slot, credential_type
-    return _kind_event_type(record), None, None
+            return _DOOR_EVENT_TYPES.get(door_state, EVENT_TYPE_DOOR_STATE_CHANGED)
+    return _kind_event_type(record)
 
 
 def activity_for(record: LogRecord, model: LockModel) -> Activity:
     """Return the activity of a record: the lock state with the source of a use or an operation, else the record's kind."""
-    source_or_kind, slot, credential_type = _source_or_kind(record, model)
+    source_or_kind = _source_or_kind(record, model)
     if (lock_state := _operation_lock_state(record)) is None:
-        return Activity(source_or_kind, None, slot, credential_type)
+        return Activity(source_or_kind, None)
     return Activity(
-        _LOCK_STATE_EVENT_TYPES.get(lock_state, EVENT_TYPE_LOCK_STATE),
-        source_or_kind,
-        slot,
-        credential_type,
+        _LOCK_STATE_EVENT_TYPES.get(lock_state, EVENT_TYPE_LOCK_STATE), source_or_kind
     )
 
 
@@ -338,11 +306,10 @@ def attributes_for(record: LogRecord, backlog: bool) -> dict[str, Any]:
 def _async_process_platform(
     hass: HomeAssistant, domain: str, platform: ModuleType
 ) -> None:
-    """Collect the async_credential_name of an integration's yalexs_ble_activity platform."""
-    if (namer := getattr(platform, "async_credential_name", None)) is None:
+    """Collect the async_record_name of an integration's yalexs_ble_activity platform."""
+    if (namer := getattr(platform, "async_record_name", None)) is None:
         _LOGGER.warning(
-            "The %s platform of %s has no async_credential_name, so %s names no "
-            "credential",
+            "The %s platform of %s has no async_record_name, so %s names no record",
             DOMAIN,
             domain,
             domain,
@@ -360,19 +327,18 @@ async def async_collect_namers(hass: HomeAssistant) -> None:
 
 
 @callback
-def credential_name(
-    hass: HomeAssistant, address: str, credential_type: LockCred, slot: int
-) -> str | None:
-    """Return the credential's name from the first collected async_credential_name that has one, or None."""
+def record_name(hass: HomeAssistant, address: str, record: LogRecord) -> str | None:
+    """Return the first name a collected async_record_name gives the record, or None; every namer is asked."""
+    name: str | None = None
     for namer in hass.data[DATA_NAMERS]:
         try:
-            name = namer(hass, address, credential_type, slot)
+            given = namer(hass, address, record)
         except Exception:
-            # One broken credential integration must not lose the event.
+            # One broken namer must not lose the event or another namer's name.
             _LOGGER.exception(
-                "async_credential_name in %s raised an exception", namer.__module__
+                "async_record_name in %s raised an exception", namer.__module__
             )
             continue
-        if name is not None:
-            return name
-    return None
+        if name is None:
+            name = given
+    return name

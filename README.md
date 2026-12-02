@@ -16,17 +16,19 @@ The integration also keeps the lock's clock synchronised with Home Assistant's c
 
 - Home Assistant 2026.10.0 or later.
 - The Yale Access Bluetooth integration, set up for the lock.
-- yalexs-ble from [Yale-Libs/yalexs-ble#426](https://github.com/Yale-Libs/yalexs-ble/pull/426) on, or a release that
-  contains it, for `register_log_record_callback` and `parse_log_event_packet`. The yalexs-ble that Home Assistant
-  2026.10 installs, 4.0.1, has neither, and with it Home Assistant cannot load this integration and logs an
-  `ImportError`.
+- `yalexs-ble-activity-log`, which decodes the lock's log records. `yalexs-ble-activity-log` is not on PyPI, so it is
+  installed by hand first, in the Python environment that Home Assistant runs in, and Home Assistant then takes the
+  installed version.
+- A yalexs-ble whose log readers receive a `LogRead`. With a yalexs-ble that has no `LogRead`, Home Assistant cannot
+  load this integration and logs an `ImportError`.
 - At each start, Home Assistant installs the yalexs-ble version that Yale Access Bluetooth pins, in place of any
   other. Another version stays installed when Home Assistant runs with `--skip-pip-packages yalexs-ble`, or with
   `--skip-pip`, which skips the requirements of every integration.
-- yalexs-ble from #426 requires cryptography 50.0.2 or later. Home Assistant 2026.11 pins cryptography 50.0.2.
+- A yalexs-ble with `LogRead` requires cryptography 50.0.2 or later. Home Assistant 2026.11 pins cryptography 50.0.2.
   Home Assistant 2026.10 pins cryptography 50.0.1, so on 2026.10 no cryptography version meets both.
-- For the names of PINs, [Yale Access Bluetooth Keypad](https://github.com/Michaelp1742/yalexs_ble_keypad), set up
-  for the lock. Without it, every line and event works and no PIN is named.
+- For the names of PINs, [Yale Access Bluetooth Keypad](https://github.com/Michaelp1742/yalexs_ble_keypad) 0.7.0 or
+  later, set up for the lock. Without it, every line and event works and no PIN is named. An earlier release names no
+  record, and this integration logs a warning for it.
 
 ## Installation
 
@@ -63,8 +65,9 @@ values are not used. A blank is a value not established.
 | Not listed | | | | |
 
 Every model in the table is a Yale lock. For an August lock, as for any other lock without a row of its own, pick
-**Not listed**. The records are decoded in the numbering of the brand that the lock's Yale Access Bluetooth entry gives;
-with no brand, only the record types that both brands share are decoded, as the events section below describes.
+**Not listed**. The records are decoded in the numbering of the brand that the lock's Yale Access Bluetooth entry gives,
+or in Yale's numbering when the entry gives none. Yale Access Bluetooth gives no brand today, so an August lock's
+records are decoded in Yale's numbering, as the events section below describes.
 
 ## The option
 
@@ -155,7 +158,7 @@ type, and what caused it in `source`:
 | `manual` | manual | the inside button, or the lock turned by hand |
 | `auto_lock` | auto lock | the lock's own relock |
 | `homekey_operation` | Home Key operation | a Home Key operation |
-| `lock_operation` | lock operation | a lock operation whose op code the library does not name |
+| `lock_operation` | lock operation | a lock operation whose op code `yalexs-ble-activity-log` does not name |
 
 A lock operation of another kind has its own source: `knock_received`, `bluetooth_received`, `anomaly`, `auto_retry`,
 `over_temp`, `burn_in`, `home_kit`, `z_wave`, `door_sense`, `low_bat_auto_unlock`, `escape_unlock`, `uwb`,
@@ -171,27 +174,27 @@ state. Every other record has the type of its kind: `door_opened`, `door_closed`
 lock's answer when no record is unread is no record. The `code_added_v2` and `code_deleted_v2` lines read "code added"
 and "code deleted"; the version is the record's format.
 
-Each record is decoded in the numbering of the brand that the lock's Yale Access Bluetooth entry gives. Yale Access
-Bluetooth gives no brand today, so every lock's records are decoded with no brand, the first case below. A record that
-the numbering does not decode is `unknown_record`, with no `timestamp` and no field beyond `log_type` and `raw`; the
-logbook section above says where its line is placed.
+Each record is decoded in the numbering of the brand that the lock's Yale Access Bluetooth entry gives when the record
+is read, or in Yale's numbering when the entry gives none. Yale Access Bluetooth gives no brand today, so every lock's
+records are decoded in Yale's numbering. A record that the numbering does not decode is `unknown_record`, with no
+`timestamp` and no field beyond `log_type` and `raw`; the logbook section above says where its line is placed. A record
+that `yalexs-ble-activity-log` decodes but that has no event type here, such as an `AccessoryEvent` (`0x11`), is
+`unknown_record` with `timestamp`, its decoded fields, and `raw`, and its line is at its own time.
 
 The two numberings differ at the log types `0x14` to `0x19`, `0x1D`, and `0x1E`. These are August's own log types:
 August's numbering has a record of its own at each. Yale's numbering has `battery_info`, `local_event_notification`,
 `product_message`, and `matter_message` at `0x15` to `0x18`, and no record at `0x14`, `0x19`, `0x1D`, or `0x1E`.
 
-- With no brand, only the record types that Yale and August number and lay out alike are decoded, so a record of any log
-  type above is `unknown_record`. The `code` of a `code_added_v2` is in both forms, the hexadecimal followed by the
-  decimal in parentheses, such as `000000000001E240(123456)`.
-- With the brand Yale, the records of log types `0x15` to `0x18` have Yale's four types, and the `code` is in
-  hexadecimal, such as `000000000001E240`.
+- With the brand Yale or no brand, the records of log types `0x15` to `0x18` have Yale's four types, and the `code` is
+  in hexadecimal, such as `000000000001E240`.
 - With the brand August, the records of August's own log types but `0x15` are decoded. They have no event type of their
-  own, so each is `unknown_record`, with `timestamp` and the fields the library decodes, such as `jam_state` or
-  `op_source`. The `event_type` field of a Matter event, `0x18`, is published as `record_event_type`, beside the event's
-  own `event_type`, `unknown_record`. The `code` is in decimal, such as `123456`.
+  own, so each is `unknown_record`, with `timestamp` and the fields `yalexs-ble-activity-log` decodes, such as
+  `jam_state` or `op_source`. The `event_type` field of a Matter event, `0x18`, is published as `record_event_type`,
+  beside the event's own `event_type`, `unknown_record`. The `code` is in decimal, such as `123456`.
 
-Since Yale Access Bluetooth gives no brand, the decoding with the brand August has not run on a lock. It is tested on
-built frames, as is a record of one of August's own log types with no brand.
+Until Yale Access Bluetooth gives the brand, an August lock's records of log types `0x15` to `0x18` are decoded as
+Yale's four types, and its records of August's other own log types are `unknown_record` with no `timestamp` and no
+decoded field. The decoding with the brand August has not run on a lock. It is tested on built frames.
 
 On the Yale locks tested, a keypad code the lock accepts writes two records, the keypad's info and then the code, so it
 gives `keypad_info` and then the lock's state with the source `pin`, or `master_code` at the master code slot. A
@@ -199,7 +202,8 @@ gives `keypad_info` and then the lock's state with the source `pin`, or `master_
 invalid code has also left no record. A fingerprint at the Yale Smart Keypad 2 - Fingerprint is recorded as a code at
 the slot of the PIN associated with it, a lock slot of its own, so its source is `pin`, and its line names that slot,
 for example "unlocked (keypad code at slot 9)". Nothing in the record says the slot is a fingerprint, so the line reads
-as a keypad code, and it has a name only when a credential integration names that slot.
+as a keypad code, and it has a name only when a credential integration names the record, as Yale Access Bluetooth Keypad
+does for a PIN it keeps at that slot.
 
 An unlock from the Yale Home app is an `unlocked` record with the source `remote` when Home Assistant reads it. While
 the app is connected to the lock, it can read the record first, and the unlock then gives nothing here.
@@ -213,11 +217,11 @@ the app is connected to the lock, it can read the record first, and the unlock t
 | `serial` | one more than the previous record's for the lock, kept across restarts: the order read |
 | `timestamp` | the lock's time of the record, in UTC, to the second; absent on a record with no decoded time |
 | `backlog` | `true` for a record that was unread on the lock when the reads began, such as one written while Home Assistant was down |
-| `name` | on a record of a credential's use, addition, or deletion at a slot, the slot's name from Yale Access Bluetooth Keypad, or `null` |
+| `name` | on every record, the name that the first credential integration to name the record gives, such as a PIN's name from Yale Access Bluetooth Keypad, or `null` |
 | `device_id` | this integration's device for the lock |
 | `entity_id` | the lock entity of Yale Access Bluetooth for the lock, which places the line in the lock's logbook; absent when the lock has no lock entity |
 | `log_type` | the record's type number |
-| every other field of the record | under the library's name, such as `slot`, `current_lock_state`, `current_door_state`, `key_slot`, `op_code`, `battery_level`, `battery_level_percent`, `credential_type`, or `credential_error`, or as `record_<name>` when the library's name is another key of this table, such as `record_event_type`; a named value in lower case, such as `unlocked`, and a value with no name as its number |
+| every other field of the record | under `yalexs-ble-activity-log`'s name, such as `slot`, `current_lock_state`, `current_door_state`, `key_slot`, `op_code`, `battery_level`, `battery_level_percent`, `credential_type`, or `credential_error`, or as `record_<name>` when that name is another key of this table, such as `record_event_type`; a named value in lower case, such as `unlocked`, and a value with no name as its number |
 | `raw` | on `unknown_record` only, the record's 18 bytes in hexadecimal |
 
 The event of a code record holds the code as the lock wrote it: the `code` of a code's addition, and the `keycode` of
@@ -379,27 +383,32 @@ reading goes ahead as usual.
   device's logbook at those times.
 - **Activity** filtered to the Yale Access Bluetooth Activity integration shows the event entity's lines and no record's
   line, since a record is in the logbook of the lock, under the Yale Access Bluetooth integration.
-- The records are decoded in the numbering of the brand that the lock's Yale Access Bluetooth entry gives, and with no
-  brand only the record types that both brands share are decoded. A record of August's own log types is `unknown_record`
-  with the brand August and with no brand; with no brand, the case today, it has no `timestamp` and no decoded field.
+- The records are decoded in the numbering of the brand that the lock's Yale Access Bluetooth entry gives, or in Yale's
+  numbering when the entry gives none. Yale Access Bluetooth gives no brand today, so an August lock's records of log
+  types `0x15` to `0x18` are decoded as Yale's four types, and its records of August's other own log types are
+  `unknown_record` with no `timestamp` and no decoded field.
 
 ## Names from other integrations
 
-A credential integration names a slot by shipping a `yalexs_ble_activity.py` module at the top of its package with
+A credential integration names records by shipping a `yalexs_ble_activity.py` module at the top of its package with
 one function:
 
 ```python
 @callback
-def async_credential_name(
-    hass: HomeAssistant, address: str, credential_type: LockCred, slot: int
+def async_record_name(
+    hass: HomeAssistant, address: str, record: LogRecord
 ) -> str | None:
-    """Return the name of the credential at slot on the lock at address, or None."""
+    """Return the name for the record read from the lock at address, or None."""
 ```
 
-This integration asks each such module in turn for each record it places, and the first name that is not `None` is the
-record's `name`. A module that raises is logged and passed over. The module imports nothing from this integration, and
-neither integration lists the other in its manifest. Yale Access Bluetooth Keypad ships one, which names the PINs it
-keeps, where a name was stored with the PIN.
+The function is given every record this integration places, as `yalexs-ble-activity-log` decoded it. The module picks
+the records it names by `yalexs-ble-activity-log`'s record classes and fields, and returns `None` for any other record.
+This integration asks each such module in turn about every record, even after one has given a name. The first name
+that is not `None` is the record's `name`. This integration decides nothing on a module's behalf, such as which records
+are credential records. A module that raises is logged and passed over, and a module without `async_record_name` is
+logged at warning and names nothing. The module imports nothing from this integration, and neither integration lists
+the other in its manifest. Yale Access Bluetooth Keypad ships one, which names the records of the PINs it keeps, where
+a name was stored with the PIN.
 
 ## Icon
 
@@ -415,5 +424,5 @@ uv pip install -r requirements_test.txt
 .venv/bin/pre-commit run --all-files
 ```
 
-`requirements_test.txt` installs yalexs-ble from a local clone; change that line to a yalexs-ble from #426 on to build
-the environment elsewhere.
+`requirements_test.txt` installs yalexs-ble and `yalexs-ble-activity-log` from local clones; change those two lines to
+build the environment elsewhere.

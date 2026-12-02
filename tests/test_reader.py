@@ -3,12 +3,12 @@
 from datetime import UTC, datetime
 import logging
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from yalexs_ble import LockCred
+from yalexs_ble_activity_log import Brand, CodeOperation, parse_log_event_packet
 
 from custom_components.yalexs_ble_activity.const import DOMAIN
 from homeassistant.components.event import ATTR_EVENT_TYPE
@@ -259,8 +259,12 @@ async def test_records_read_at_a_start_fire_once_home_assistant_has_started(
 
     await async_deliver(owner_entry, AUTO_RELOCK_LOCKED, backlog=True)
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_1, backlog=True)
-    namer = Mock(return_value="Michael")
-    await async_setup_platform(hass, "keypad", async_credential_name=namer)
+    namer = Mock(
+        side_effect=lambda hass, address, record: (
+            "Michael" if isinstance(record, CodeOperation) else None
+        )
+    )
+    await async_setup_platform(hass, "keypad", async_record_name=namer)
     assert log_records == []
 
     hass.set_state(CoreState.running)
@@ -279,4 +283,7 @@ async def test_records_read_at_a_start_fire_once_home_assistant_has_started(
         ("auto_lock", None, True, "2026-10-25T07:19:23+00:00"),
         ("pin", "Michael", True, "2026-10-27T05:00:44+00:00"),
     ]
-    namer.assert_called_once_with(hass, ADDRESS, LockCred.PIN, 1)
+    assert namer.call_args_list == [
+        call(hass, ADDRESS, parse_log_event_packet(AUTO_RELOCK_LOCKED, Brand.YALE)),
+        call(hass, ADDRESS, parse_log_event_packet(CODE_OPERATION_SLOT_1, Brand.YALE)),
+    ]

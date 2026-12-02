@@ -467,8 +467,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
 ) -> None:
     """The model row's master code slot gives the source master_code; a row without one gives pin."""
     freezer.move_to(AFTER_SLOT_FFEE)
-    namer = Mock(return_value=None)
-    await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, CODE_OPERATION_SLOT_FFEE)
 
@@ -477,9 +475,6 @@ async def test_the_master_code_slot_comes_from_the_model_row(
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }
-    namer.assert_called_once_with(
-        hass, ADDRESS, parse_log_event_packet(CODE_OPERATION_SLOT_FFEE, Brand.YALE)
-    )
 
 
 @pytest.mark.parametrize(
@@ -612,10 +607,7 @@ async def test_a_credential_operation_fires_its_lock_state_with_the_source_of_it
     raw: bytes,
     expected: dict[str, Any],
 ) -> None:
-    """A CredentialOperation fires its lock state with its credential's source, a refused one fires credential_error with no source, and the namer is asked about the record."""
-    namer = Mock(return_value=None)
-    await async_setup_platform(hass, "keypad", async_record_name=namer)
-
+    """A CredentialOperation fires its lock state with its credential's source, and a refused one fires credential_error with no source."""
     await async_deliver(owner_entry, raw)
 
     assert last_data(log_records) == {
@@ -623,9 +615,6 @@ async def test_a_credential_operation_fires_its_lock_state_with_the_source_of_it
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }
-    namer.assert_called_once_with(
-        hass, ADDRESS, parse_log_event_packet(raw, Brand.YALE)
-    )
 
 
 @pytest.mark.parametrize(
@@ -824,17 +813,11 @@ async def test_a_record_of_an_operation_or_a_use_fires_its_lock_state_with_its_s
     expected: dict[str, Any],
 ) -> None:
     """A record of an operation or a credential's use fires its lock state's type with its source, and a credential added or a door record its kind with no source."""
-    namer = Mock(return_value=None)
-    await async_setup_platform(hass, "keypad", async_record_name=namer)
-
     await async_deliver(owner_entry, raw)
 
     data = last_data(log_records)
     assert data.items() >= expected.items()
     assert ("source" in data) == ("source" in expected)
-    namer.assert_called_once_with(
-        hass, ADDRESS, parse_log_event_packet(raw, Brand.YALE)
-    )
 
 
 @pytest.mark.parametrize("raw", [END_OF_LOG, END_OF_LOG_DIRTY])

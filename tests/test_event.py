@@ -159,6 +159,41 @@ CREDENTIAL_OPERATION_ATTRIBUTES = {
     "battery_level": 5874,
     "battery_level_percent": 55,
 }
+BATTERY_INFO_DATA: dict[str, Any] = {
+    ATTR_EVENT_TYPE: "battery_info",
+    "timestamp": TIME,
+    "log_type": 0x15,
+    "battery_level_millivolt": 5880,
+    "temperature": -5,
+    "state_of_charge": 90,
+    "state_of_health": 100,
+    "battery_index": 1,
+    "error": 0,
+    "name": None,
+}
+LOCAL_EVENT_NOTIFICATION_DATA: dict[str, Any] = {
+    ATTR_EVENT_TYPE: "local_event_notification",
+    "timestamp": TIME,
+    "log_type": 0x16,
+    "notification": 7,
+    "name": None,
+}
+PRODUCT_MESSAGE_DATA: dict[str, Any] = {
+    ATTR_EVENT_TYPE: "product_message",
+    "timestamp": TIME,
+    "log_type": 0x17,
+    "msg_type": 0x1234,
+    "data": [1, 2, 3, 4, 5],
+    "name": None,
+}
+MATTER_MESSAGE_DATA: dict[str, Any] = {
+    ATTR_EVENT_TYPE: "matter_message",
+    "timestamp": TIME,
+    "log_type": 0x18,
+    "msg_type": 0x1234,
+    "data": [1, 2, 3, 4, 5],
+    "name": None,
+}
 
 # The OpCode members whose source is keypad_button, remote, manual, or auto_lock.
 # ONE_REPLY_PER_SOURCE holds one reply for each of those four sources, and one for
@@ -1030,43 +1065,6 @@ async def test_a_lock_operation_holds_byte_15_as_battery_level_percent_alone(
         "serial": 1,
         "device_id": activity_device(hass, loaded_entry).id,
     }
-
-
-BATTERY_INFO_DATA: dict[str, Any] = {
-    ATTR_EVENT_TYPE: "battery_info",
-    "timestamp": TIME,
-    "log_type": 0x15,
-    "battery_level_millivolt": 5880,
-    "temperature": -5,
-    "state_of_charge": 90,
-    "state_of_health": 100,
-    "battery_index": 1,
-    "error": 0,
-    "name": None,
-}
-LOCAL_EVENT_NOTIFICATION_DATA: dict[str, Any] = {
-    ATTR_EVENT_TYPE: "local_event_notification",
-    "timestamp": TIME,
-    "log_type": 0x16,
-    "notification": 7,
-    "name": None,
-}
-PRODUCT_MESSAGE_DATA: dict[str, Any] = {
-    ATTR_EVENT_TYPE: "product_message",
-    "timestamp": TIME,
-    "log_type": 0x17,
-    "msg_type": 0x1234,
-    "data": [1, 2, 3, 4, 5],
-    "name": None,
-}
-MATTER_MESSAGE_DATA: dict[str, Any] = {
-    ATTR_EVENT_TYPE: "matter_message",
-    "timestamp": TIME,
-    "log_type": 0x18,
-    "msg_type": 0x1234,
-    "data": [1, 2, 3, 4, 5],
-    "name": None,
-}
 
 
 def _code_added_v2_slot_4(code: str) -> dict[str, Any]:

@@ -301,13 +301,13 @@ async def test_the_entity_is_disabled_on_a_device_linked_to_cores(
     assert msg["result"]["linked_devices"] == [device.id]
 
 
-async def test_a_platform_loaded_before_setup_names_the_slot(
+async def test_a_platform_loaded_before_setup_names_the_record(
     hass: HomeAssistant,
     owner_entry: MockConfigEntry,
     config_entry: MockConfigEntry,
     log_records: list[Event],
 ) -> None:
-    """A platform of an integration loaded before setup names the slot it is asked for."""
+    """A platform of an integration loaded before setup names the record it is asked about."""
     namer = Mock(return_value="Michael")
     await async_setup_platform(hass, "keypad", async_record_name=namer)
     assert await hass.config_entries.async_setup(config_entry.entry_id)
@@ -322,10 +322,10 @@ async def test_a_platform_loaded_before_setup_names_the_slot(
 
 
 @pytest.mark.usefixtures("loaded_entry")
-async def test_a_platform_loaded_after_setup_names_the_slot(
+async def test_a_platform_loaded_after_setup_names_the_record(
     hass: HomeAssistant, owner_entry: MockConfigEntry, log_records: list[Event]
 ) -> None:
-    """A platform of an integration loaded after setup is collected and names the slot."""
+    """A platform of an integration loaded after setup is collected and names the record."""
     namer = Mock(return_value="Michael")
     await async_setup_platform(hass, "keypad", async_record_name=namer)
 
@@ -368,7 +368,7 @@ async def test_a_platform_that_raises_is_logged_and_passed_over(
     owner_entry: MockConfigEntry,
     log_records: list[Event],
 ) -> None:
-    """A platform that raises is logged with its module, and the next platform names the slot."""
+    """A platform that raises is logged with its module, and the next platform names the record."""
     raising = Mock(side_effect=RuntimeError("broken"))
     second = Mock(return_value="Guest")
     await async_setup_platform(hass, "raising", async_record_name=raising)

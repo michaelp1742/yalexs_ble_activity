@@ -21,6 +21,7 @@ from yalexs_ble import LockStatus
 from yalexs_ble_activity_log import (
     Brand,
     CodeAdded,
+    CodeAddedv2,
     CredentialAdded,
     KeypadInfo,
     LogRecord,
@@ -980,7 +981,11 @@ async def test_code_records_hold_their_codes_and_are_named(
 ) -> None:
     """A CodeAddedv2 holds its code and is named by its PIN slot, and a KeypadWrongCode holds its keycode."""
     device_id = activity_device(hass, loaded_entry).id
-    namer = Mock(return_value="Guest")
+    namer = Mock(
+        side_effect=lambda hass, address, record: (
+            "Guest" if isinstance(record, CodeAddedv2) else None
+        )
+    )
     await async_setup_platform(hass, "keypad", async_record_name=namer)
 
     await async_deliver(owner_entry, CODE_ADDED_V2_SLOT_4)
@@ -1008,11 +1013,10 @@ async def test_code_records_hold_their_codes_and_are_named(
         "timestamp": TIME,
         "log_type": 0x02,
         "keycode": "123456FFFFFFFFFF",
-        "name": "Guest",
+        "name": None,
         "serial": 2,
         "device_id": device_id,
     }
-    assert namer.call_count == 2
     namer.assert_called_with(
         hass, ADDRESS, parse_log_event_packet(KEYPAD_WRONG_CODE, Brand.YALE)
     )

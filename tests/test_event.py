@@ -53,6 +53,7 @@ from . import (
     ALIRO_SLOT_2_UNLOCKED,
     ALL_CODES_DELETED,
     AUGUST_DEADBOLT_JAM,
+    AUGUST_LOCK_OPERATION_BLAME_PIN_RF_ID,
     AUGUST_MATTER_EVENT,
     AUTO_RELOCK_LOCKED,
     AUTO_RELOCK_SECUREMODE,
@@ -612,7 +613,7 @@ async def test_the_master_code_slot_comes_from_the_model_row(
                 ATTR_EVENT_TYPE: "unlocked",
                 "source": "credential",
                 **CREDENTIAL_OPERATION_ATTRIBUTES,
-                "credential_type": 3,
+                "credential_type": "unknown_03",
                 "slot": 2,
                 "name": None,
             },
@@ -744,7 +745,7 @@ async def test_a_credential_operation_fires_its_lock_state_with_the_source_of_it
             {
                 ATTR_EVENT_TYPE: "locked",
                 "source": "lock_operation",
-                "op_code": 0x16,
+                "op_code": "unknown_16",
             },
             id="op_code_outside_opcode",
         ),
@@ -812,6 +813,16 @@ async def test_an_operation_fires_its_lock_state_with_its_source_and_a_door_reco
                 (LockStatus.JAMMED, "jammed"),
                 (LockStatus.UNKNOWN, "lock_state"),
             )
+        ),
+        pytest.param(
+            remote_operation(0x08),
+            {
+                ATTR_EVENT_TYPE: "lock_state",
+                "source": "remote",
+                "current_lock_state": "unknown_08",
+                "name": None,
+            },
+            id="lock_state_with_no_name",
         ),
         pytest.param(
             RF_SLOT_1_SECUREMODE,
@@ -1217,6 +1228,20 @@ async def test_a_matter_event_with_the_brand_august_fires_unknown_record_with_it
     assert matter.time_fired.isoformat() == TIME
 
 
+async def test_a_combination_of_credential_type_flags_is_published_as_its_number(
+    hass: HomeAssistant,
+    owner_entry: MockConfigEntry,
+    loaded_entry: MockConfigEntry,
+    log_records: list[Event],
+) -> None:
+    """With the brand august, a LockOperationBlame whose credential types are PIN and RF_ID publishes them as their number."""
+    owner_entry.runtime_data.brand = "august"
+
+    await async_deliver(owner_entry, AUGUST_LOCK_OPERATION_BLAME_PIN_RF_ID)
+
+    assert last_data(log_records)["op_lock_cred_types"] == 6
+
+
 @pytest.mark.parametrize("raw", ONE_REPLY_PER_TYPE)
 @pytest.mark.usefixtures("loaded_entry")
 async def test_every_event_holds_the_record_type_after_backlog(
@@ -1357,7 +1382,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                     ATTR_EVENT_TYPE: event_type,
                     "timestamp": TIME,
                     "log_type": raw[4],
-                    "credential_type": 3,
+                    "credential_type": "unknown_03",
                     "slot": 7,
                     "credential_error": None,
                     "current_lock_state": "unlocked",
@@ -1390,7 +1415,7 @@ async def test_every_event_holds_the_record_type_after_backlog(
                 ATTR_EVENT_TYPE: "tamper",
                 "timestamp": TIME,
                 "log_type": 0x0F,
-                "tamper_type": 0x0701,
+                "tamper_type": "unknown_701",
                 "name": None,
             },
             id="tamper_type_outside_tampertype",

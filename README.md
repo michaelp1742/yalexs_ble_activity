@@ -221,7 +221,7 @@ the app is connected to the lock, it can read the record first, and the unlock t
 | `device_id` | this integration's device for the lock |
 | `entity_id` | the lock entity of Yale Access Bluetooth for the lock, which places the line in the lock's logbook; absent when the lock has no lock entity |
 | `log_type` | the record's type number |
-| every other field of the record | under `yalexs-ble-activity-log`'s name, such as `slot`, `current_lock_state`, `current_door_state`, `key_slot`, `op_code`, `battery_level`, `battery_level_percent`, `credential_type`, or `credential_error`, or as `record_<name>` when that name is another key of this table, such as `record_event_type`; a named value in lower case, such as `unlocked`, and a value with no name as its number |
+| every other field of the record | under `yalexs-ble-activity-log`'s name, such as `slot`, `current_lock_state`, `current_door_state`, `key_slot`, `op_code`, `battery_level`, `battery_level_percent`, `credential_type`, or `credential_error`, or as `record_<name>` when that name is another key of this table, such as `record_event_type`; a named value in lower case, such as `unlocked`, a value with no name as `unknown_` followed by its value in lower-case hexadecimal, at least two digits, such as `unknown_09`, and a `LockOperationCredType` value that is not one of its members, such as a combination of flags, as its number |
 | `raw` | on `unknown_record` only, the record's 18 bytes in hexadecimal |
 
 The event of a code record holds the code as the lock wrote it: the `code` of a code's addition, and the `keycode` of

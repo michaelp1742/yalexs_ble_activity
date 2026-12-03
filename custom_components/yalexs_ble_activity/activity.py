@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import fields
-from enum import Enum
+from enum import Enum, Flag
 import logging
 from types import ModuleType
 from typing import Any, NamedTuple
@@ -272,12 +272,12 @@ def activity_for(record: LogRecord, model: LockModel) -> Activity:
 
 
 def _attribute_value(value: Any) -> Any:
-    """Return a decoded field as an attribute value."""
+    """Return a decoded field as an attribute value: a member's name in lower case, or a combination of flags as its number."""
     match value:
-        case Enum() if _named(value):
-            return value.name.lower()
-        case Enum():
+        case Flag() if not _named(value):
             return value.value
+        case Enum():
+            return value.name.lower()
         case tuple():
             return list(value)
     return value

@@ -145,6 +145,12 @@ AUGUST_DEADBOLT_JAM = with_checksum("bb2d00001678563412701701000000000200")
 # 1 at byte 9, the fabric index 2 at byte 10, and the fabric vendor id 0xFFF1 at bytes
 # 11 and 12.
 AUGUST_MATTER_EVENT = with_checksum("bb2d000018785634120102f1ff0000000200")
+# A constructed LockOperationBlame, log_type 0x19 in August's numbering: an unlock
+# from the keypad with the credential types PIN and RF_ID (0x06) at byte 11 and the
+# user slot 3 at bytes 12 and 13.
+AUGUST_LOCK_OPERATION_BLAME_PIN_RF_ID = with_checksum(
+    "bb2d00001978563412010206030000000200"
+)
 
 
 async def async_setup_owner(

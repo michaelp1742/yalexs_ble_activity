@@ -9,5 +9,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/michaelp1742/yalexs_ble_activity/issues",
   "requirements": ["yalexs-ble-activity-log"],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

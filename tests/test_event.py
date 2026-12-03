@@ -17,13 +17,13 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
-from yalexs_ble import LockStatus
 from yalexs_ble_activity_log import (
     Brand,
     CodeAdded,
     CodeAddedv2,
     CredentialAdded,
     KeypadInfo,
+    LockStatus,
     LogRecord,
     OpCode,
     parse_log_event_packet,

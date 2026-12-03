@@ -7,7 +7,6 @@ import logging
 from types import ModuleType
 from typing import Any, NamedTuple
 
-from yalexs_ble import DoorStatus, LockStatus
 from yalexs_ble_activity_log import (
     AllCodesDeleted,
     BatteryInfo,
@@ -22,6 +21,7 @@ from yalexs_ble_activity_log import (
     CredentialOperation,
     DialogReboot,
     DoorStateChanged,
+    DoorStatus,
     DPSInfo,
     FactoryReset,
     HomekeyOperation,
@@ -32,6 +32,7 @@ from yalexs_ble_activity_log import (
     LocalEventNotification,
     LockCred,
     LockOperation,
+    LockStatus,
     LogRecord,
     MatterMessage,
     OpCode,

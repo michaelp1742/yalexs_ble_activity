@@ -5,7 +5,7 @@ from typing import Any
 from unittest.mock import ANY, Mock
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.yalexs_ble_activity.const import EVENT_LOG_RECORD, OWNER_DOMAIN
 from custom_components.yalexs_ble_activity.logbook import async_describe_events

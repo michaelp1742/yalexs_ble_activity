@@ -1,11 +1,9 @@
 """Tests of the log record events as core's logbook returns them from the recorder."""
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.components.recorder.common import (
-    async_wait_recording_done,
-)
-from pytest_homeassistant_custom_component.typing import WebSocketGenerator
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.components.recorder.common import async_wait_recording_done
+from pytest_homeassistant.typing import WebSocketGenerator
 
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -14,11 +12,9 @@ from homeassistant.setup import async_setup_component
 from . import CODE_OPERATION_SLOT_1, ENTITY_ID, TITLE, async_deliver
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(
-    recorder_db_url: str, auto_enable_custom_integrations: None
-) -> None:
-    """Prepare the test database before the conftest's fixture creates hass."""
+@pytest.fixture
+def mock_recorder_before_hass(recorder_db_url: str) -> None:
+    """Prepare the test database before hass is created."""
 
 
 async def _async_logbook_entries(

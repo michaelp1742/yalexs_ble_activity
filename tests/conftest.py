@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, create_autospec
 
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     MockModule,
     async_capture_events,
@@ -40,19 +40,19 @@ from . import (
 )
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Enable custom integrations in every test."""
+@pytest.fixture
+def hass_config_dir(hass_tmp_config_dir: str) -> str:
+    """Give each test a temporary configuration directory, so Home Assistant does not write into the repository's `tests/testing_config`."""
+    return hass_tmp_config_dir
 
 
-async def _async_setup_owner_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Load core's entry with the brand yale and a new PushLock; core makes a new PushLock on every load."""
+async def _async_setup_owner_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Load the yalexs_ble entry with the brand yale and a new PushLock; yalexs_ble makes a new PushLock on every load."""
     lock = create_autospec(PushLock, instance=True, address=entry.data[CONF_ADDRESS])
     # The lock's clock shows Home Assistant's time, so setup writes nothing.
     lock.get_status.side_effect = lambda status_type: status_reply(int(time.time()))
     lock.sync_rtc.side_effect = sync_rtc_answering()
     entry.runtime_data = SimpleNamespace(lock=lock, brand="yale")
-    return True
 
 
 class _OwnerConfigFlow(ConfigFlow):
@@ -67,7 +67,7 @@ def mock_owner_integration(hass: HomeAssistant) -> Iterator[None]:
         MockModule(
             OWNER_DOMAIN,
             async_setup_entry=_async_setup_owner_entry,
-            async_unload_entry=AsyncMock(return_value=True),
+            async_unload_entry=AsyncMock(return_value=None),
         ),
     )
     mock_platform(hass, f"{OWNER_DOMAIN}.config_flow")

@@ -8,7 +8,7 @@ from unittest.mock import call
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from yalexs_ble import ExchangeTimes, RtcWrite, StatusReply, StatusType
 
 from custom_components.yalexs_ble_activity.clock import MAX_SAMPLE_ROUND_TRIP

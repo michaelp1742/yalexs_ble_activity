@@ -17,9 +17,8 @@ The integration also keeps the lock's clock synchronised with Home Assistant's c
 - Home Assistant 2026.11.0 or later. A yalexs-ble with `LogRead` requires cryptography 50.0.2 or later, and Home
   Assistant 2026.10 pins cryptography 50.0.1.
 - The Yale Access Bluetooth integration, set up for the lock.
-- `yalexs-ble-activity-log`, which decodes the lock's log records. `yalexs-ble-activity-log` is not on PyPI, so it is
-  installed by hand first, in the Python environment that Home Assistant runs in, and Home Assistant then takes the
-  installed version.
+- `yalexs-ble-activity-log` 0.2.0, which decodes the lock's log records. This integration installs it from the wheel of
+  its pre-release `v0.2.0`.
 - A yalexs-ble whose log readers receive a `LogRead`. With a yalexs-ble that has no `LogRead`, Home Assistant cannot
   load this integration and logs an `ImportError`.
 - At each start, Home Assistant installs the yalexs-ble version that Yale Access Bluetooth pins, in place of any
@@ -39,6 +38,12 @@ With [HACS](https://hacs.xyz/):
 
 Without HACS, copy `custom_components/yalexs_ble_activity` into the `custom_components` folder of your Home Assistant
 configuration, then restart Home Assistant.
+
+Both ways need yalexs-ble build 4, installed in the Python environment that Home Assistant runs in from
+`https://github.com/michaelp1742/yalexs-ble/releases/download/test-build-20261216-b4/yalexs_ble-10.0.0%2Bbuild4.g72cbedee-py3-none-any.whl`.
+Build 4 stays installed across restarts with [ha-yalexs-ble](https://github.com/Yale-Libs/ha-yalexs-ble), Yale Access
+Bluetooth as a custom integration whose requirement admits build 4, or with `--skip-pip-packages yalexs-ble`, as
+[Requirements](#requirements) says.
 
 ## Setup
 

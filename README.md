@@ -422,6 +422,3 @@ uv pip install -r requirements_test.txt
 .venv/bin/python -m pytest
 .venv/bin/pre-commit run --all-files
 ```
-
-`requirements_test.txt` installs yalexs-ble and `yalexs-ble-activity-log` from local clones; change those two lines to
-build the environment elsewhere.
